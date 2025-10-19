@@ -1,0 +1,68 @@
+name: Build lvgl_micropython for ESP32-S3 (IDF 5.4, repo ESP-IDF)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:release-v5.4   # Toolchains preinstalled
+
+    steps:
+      - name: Checkout kdschlosser fork with submodules
+        uses: actions/checkout@v4
+        with:
+          repository: lvgl-micropython/lvgl_micropython
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Sanity
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 --version
+          ls -la
+          test -f make.py
+
+      # IMPORTANT: use the repo's own ESP-IDF under lib/esp-idf
+      - name: Install repo ESP-IDF tools (lib/esp-idf)
+        shell: bash
+        run: |
+          set -euxo pipefail
+          # Avoid picking up any stale venv
+          unset IDF_PYTHON_ENV_PATH || true
+
+          # Install the ESP-IDF toolchain defined by the repo
+          ./lib/esp-idf/install.sh esp32,esp32s3
+
+      - name: Export repo ESP-IDF env + ensure Python deps
+        shell: bash
+        run: |
+          set -euxo pipefail
+          # Activate the repo's ESP-IDF environment
+          source ./lib/esp-idf/export.sh
+          idf.py --version
+
+          # Make sure the venv has click available for idf.py
+          python3 -m pip install --upgrade pip click
+
+      - name: Build firmware (ESP32_GENERIC_S3)
+        shell: bash
+        run: |
+          set -euxo pipefail
+          # Use the same exported environment for the build
+          source ./lib/esp-idf/export.sh
+
+          # This fork uses flags instead of "-C mpy-cross"
+          python3 make.py esp32 -mpy_cross -submodules BOARD=ESP32_GENERIC_S3
+
+          ls -la ports/esp32/build-ESP32_GENERIC_S3
+          test -f ports/esp32/build-ESP32_GENERIC_S3/firmware.bin
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: ports/esp32/build-ESP32_GENERIC_S3/firmware.bin
+          if-no-files-found: error
